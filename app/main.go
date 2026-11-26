@@ -174,35 +174,43 @@ func generateSkillMessage() (skill_message string, skills_data []SkillData, err 
 			continue
 		}
 
+		fmt.Fprintf(os.Stderr, "Possible skill found %s\n", direntry.Name())
+
 		subskill_path := fmt.Sprintf("%s/%s", skills_path, direntry.Name())
 		subdirentries, err := os.ReadDir(subskill_path)
 		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error reading skill %s: %v\n", direntry.Name(), err)
 			continue
 		}
 
 		for _, subdirentry := range subdirentries {
-			if subdirentry.IsDir() || subdirentry.Name() != "SKILLS.md" {
+			if subdirentry.IsDir() || subdirentry.Name() != "SKILL.md" {
 				continue
 			}
 
 			skill_md_path := fmt.Sprintf("%s/%s", subskill_path, subdirentry.Name())
+			fmt.Fprintf(os.Stderr, "Possible skill.md found %s\n", skill_md_path)
 			yamldata, err := ParseYamlFrontmatter(skill_md_path)
 			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error reading skill.md %s: %v\n", subdirentry.Name(), err)
 				continue
 			}
 
 			name, ok := yamldata["name"]
 			if !ok {
+				fmt.Fprintf(os.Stderr, "No name property found in yaml map for %s skipping\n", subdirentry.Name())
 				continue
 			}
 
 			description, ok := yamldata["description"]
 			if !ok {
+				fmt.Fprintf(os.Stderr, "No desc property found in yaml map for %s skipping\n", subdirentry.Name())
 				continue
 			}
 
 			prompt, ok := yamldata["prompt"]
 			if !ok {
+				fmt.Fprintf(os.Stderr, "No prompt property found in yaml map for %s skipping\n", subdirentry.Name())
 				continue
 			}
 
