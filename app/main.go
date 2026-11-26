@@ -234,6 +234,7 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 	are_skills_available := true
 	skill_msg, skills_data, err := generateSkillMessage()
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "Err reading skill: %v\n", err)
 		are_skills_available = false
 	}
 
