@@ -133,14 +133,105 @@ func createToolMessage(tool_id, tool_result string) openai.ChatCompletionMessage
 	}
 }
 
+func createSystemMessage(message string) openai.ChatCompletionMessageParamUnion {
+	return openai.ChatCompletionMessageParamUnion{
+		OfSystem: &openai.ChatCompletionSystemMessageParam{
+			Content: openai.ChatCompletionSystemMessageParamContentUnion{
+				OfString: openai.String(message),
+			},
+		},
+	}
+}
+
+type SkillFrontMatter struct {
+	Name        string
+	Description string
+}
+
+func generateSkillMessage() (string, bool) {
+	// TODO check .claude/skills folder if it exists
+	// use yaml parser on valid skill files and broadcast available skills to the ai
+	workingdir, err := os.Getwd()
+	if err != nil {
+		return "", false
+	}
+
+	skills_path := fmt.Sprintf("%s/.claude/skills", workingdir)
+
+	direntries, err := os.ReadDir(skills_path)
+	if err != nil {
+		return "", false
+	}
+
+	skill_registry := make([]SkillFrontMatter, 0)
+
+	for _, direntry := range direntries {
+		if !direntry.IsDir() {
+			continue
+		}
+
+		subskill_path := fmt.Sprintf("%s/%s", skills_path, direntry.Name())
+		subdirentries, err := os.ReadDir(subskill_path)
+		if err != nil {
+			continue
+		}
+
+		for _, subdirentry := range subdirentries {
+			if subdirentry.IsDir() || subdirentry.Name() != "SKILLS.md" {
+				continue
+			}
+
+			skill_md_path := fmt.Sprintf("%s/%s", subskill_path, subdirentry.Name())
+			yamldata, err := ParseYamlFrontmatter(skill_md_path)
+			if err != nil {
+				continue
+			}
+
+			name, ok := yamldata["name"]
+			if !ok {
+				continue
+			}
+
+			description, ok := yamldata["description"]
+			if !ok {
+				continue
+			}
+
+			skill_registry = append(skill_registry, SkillFrontMatter{
+				Name:        name,
+				Description: description,
+			})
+		}
+	}
+
+	if len(skill_registry) == 0 {
+		return "", false
+	}
+
+	content := "You have access to following skills:\n\n"
+
+	for _, skillentry := range skill_registry {
+		content = fmt.Sprintf("%s- %s: %s\n", content, skillentry.Name, skillentry.Description)
+	}
+
+	return content, true
+}
+
 func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 	// messages array that maintains chat history
 	messages := make([]openai.ChatCompletionMessageParamUnion, 100)
 
+	skill_msg, are_skills_available := generateSkillMessage()
+
 	msg_len := 1
+	messages[0] = createUserMessage(prompt)
+
+	if are_skills_available {
+		msg_len = 2
+		messages[1] = createSystemMessage(skill_msg)
+	}
 
 	// initial message with given prompt
-	messages[0] = createUserMessage(prompt)
 
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Fprintln(os.Stderr, "Logs will appear here!")

@@ -74,7 +74,7 @@ func ExecuteToolCall(toolcall openai.ChatCompletionMessageToolCallUnion) (string
 
 		err := write_file(pathstr, contentstr)
 		if err != nil {
-			return "", fmt.Errorf("Error while writinf file: ", err.Error())
+			return "", fmt.Errorf("Error while writinf file: %v", err.Error())
 		}
 
 		return "write_file successful", nil
@@ -132,7 +132,7 @@ func run_bash_cmd(command string) (stdout string, stderr error) {
 
 	stderr = nil
 	if len(err_out.String()) != 0 {
-		stderr = fmt.Errorf(err_out.String())
+		stderr = fmt.Errorf("%v", err_out.String())
 	}
 	return out.String(), stderr
 }
