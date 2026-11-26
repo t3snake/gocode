@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -143,27 +144,28 @@ func createSystemMessage(message string) openai.ChatCompletionMessageParamUnion 
 	}
 }
 
-type SkillFrontMatter struct {
+type SkillData struct {
 	Name        string
 	Description string
+	Prompt      string
 }
 
-func generateSkillMessage() (string, bool) {
+func generateSkillMessage() (skill_message string, skills_data []SkillData, are_skills_available bool) {
 	// TODO check .claude/skills folder if it exists
 	// use yaml parser on valid skill files and broadcast available skills to the ai
+	skills_registry := make([]SkillData, 0)
+
 	workingdir, err := os.Getwd()
 	if err != nil {
-		return "", false
+		return "", skills_registry, false
 	}
 
 	skills_path := fmt.Sprintf("%s/.claude/skills", workingdir)
 
 	direntries, err := os.ReadDir(skills_path)
 	if err != nil {
-		return "", false
+		return "", skills_registry, false
 	}
-
-	skill_registry := make([]SkillFrontMatter, 0)
 
 	for _, direntry := range direntries {
 		if !direntry.IsDir() {
@@ -197,41 +199,83 @@ func generateSkillMessage() (string, bool) {
 				continue
 			}
 
-			skill_registry = append(skill_registry, SkillFrontMatter{
+			prompt, ok := yamldata["prompt"]
+			if !ok {
+				continue
+			}
+
+			skills_registry = append(skills_registry, SkillData{
 				Name:        name,
 				Description: description,
+				Prompt:      prompt,
 			})
 		}
 	}
 
-	if len(skill_registry) == 0 {
-		return "", false
+	if len(skills_registry) == 0 {
+		return "", skills_registry, false
 	}
 
 	content := "You have access to following skills:\n\n"
 
-	for _, skillentry := range skill_registry {
+	for _, skillentry := range skills_registry {
 		content = fmt.Sprintf("%s- %s: %s\n", content, skillentry.Name, skillentry.Description)
 	}
 
-	return content, true
+	return content, skills_registry, true
 }
 
 func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 	// messages array that maintains chat history
 	messages := make([]openai.ChatCompletionMessageParamUnion, 100)
 
-	skill_msg, are_skills_available := generateSkillMessage()
+	skill_msg, skills_data, are_skills_available := generateSkillMessage()
 
 	msg_len := 1
-	messages[0] = createUserMessage(prompt)
+
+	// initial message with given prompt
+	if prompt[0] == '/' {
+		var skill_name strings.Builder
+		first_space_idx := -1
+
+		for idx, char := range prompt {
+			if idx == 0 {
+				continue
+			}
+
+			if char == ' ' {
+				first_space_idx = idx
+				break
+			}
+
+			skill_name.WriteString(string(char))
+		}
+
+		rest_of_prompt := ""
+		if first_space_idx != -1 {
+			rest_of_prompt = prompt[first_space_idx+1:]
+		}
+
+		is_valid_skill := false
+		for _, skill_data := range skills_data {
+			if skill_data.Name == skill_name.String() {
+				is_valid_skill = true
+				messages[0] = createUserMessage(skill_data.Prompt + "\n" + rest_of_prompt)
+			}
+		}
+
+		if !is_valid_skill {
+			messages[0] = createUserMessage(prompt)
+		}
+
+	} else {
+		messages[0] = createUserMessage(prompt)
+	}
 
 	if are_skills_available {
 		msg_len = 2
 		messages[1] = createSystemMessage(skill_msg)
 	}
-
-	// initial message with given prompt
 
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Fprintln(os.Stderr, "Logs will appear here!")

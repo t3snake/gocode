@@ -33,6 +33,8 @@ func ParseYamlFrontmatter(filepath string) (map[string]string, error) {
 		if line == "---" {
 			// frontmatter end
 			did_frontmatter_end = true
+
+			props["prompt"] = strings.Join(lines[i+1:], "\n")
 			break
 		}
 
