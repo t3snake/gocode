@@ -150,21 +150,23 @@ type SkillData struct {
 	Prompt      string
 }
 
-func generateSkillMessage() (skill_message string, skills_data []SkillData, are_skills_available bool) {
+func generateSkillMessage() (skill_message string, skills_data []SkillData, err error) {
 	// TODO check .claude/skills folder if it exists
 	// use yaml parser on valid skill files and broadcast available skills to the ai
 	skills_registry := make([]SkillData, 0)
 
 	workingdir, err := os.Getwd()
 	if err != nil {
-		return "", skills_registry, false
+		return "", skills_registry, fmt.Errorf("Error getting working dir: %v", err)
 	}
+
+	fmt.Fprintf(os.Stderr, "WOrking dir: %s\n", workingdir)
 
 	skills_path := fmt.Sprintf("%s/.claude/skills", workingdir)
 
 	direntries, err := os.ReadDir(skills_path)
 	if err != nil {
-		return "", skills_registry, false
+		return "", skills_registry, fmt.Errorf("Error reading skills path: %v", err)
 	}
 
 	for _, direntry := range direntries {
@@ -213,7 +215,7 @@ func generateSkillMessage() (skill_message string, skills_data []SkillData, are_
 	}
 
 	if len(skills_registry) == 0 {
-		return "", skills_registry, false
+		return "", skills_registry, fmt.Errorf("ERR: No skills registered")
 	}
 
 	content := "You have access to following skills:\n\n"
@@ -222,14 +224,18 @@ func generateSkillMessage() (skill_message string, skills_data []SkillData, are_
 		content = fmt.Sprintf("%s- %s: %s\n", content, skillentry.Name, skillentry.Description)
 	}
 
-	return content, skills_registry, true
+	return content, skills_registry, nil
 }
 
 func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 	// messages array that maintains chat history
 	messages := make([]openai.ChatCompletionMessageParamUnion, 100)
 
-	skill_msg, skills_data, are_skills_available := generateSkillMessage()
+	are_skills_available := true
+	skill_msg, skills_data, err := generateSkillMessage()
+	if err != nil {
+		are_skills_available = false
+	}
 
 	msg_len := 1
 
@@ -280,7 +286,7 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Fprintln(os.Stderr, "Logs will appear here!")
-	fmt.Fprintf(os.Stderr, "Final prompt %s\n", messages[0].GetContent())
+	fmt.Fprintf(os.Stderr, "Final prompt %s\n", messages[0].OfUser.Content.OfString.Value)
 
 	for {
 		resp, err := client.Chat.Completions.New(context.Background(),
