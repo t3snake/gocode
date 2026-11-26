@@ -261,6 +261,7 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 			if skill_data.Name == skill_name.String() {
 				is_valid_skill = true
 				messages[0] = createUserMessage(skill_data.Prompt + "\n" + rest_of_prompt)
+				break
 			}
 		}
 
@@ -279,6 +280,7 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Fprintln(os.Stderr, "Logs will appear here!")
+	fmt.Fprintf(os.Stderr, "Final prompt %s\n", messages[0].GetContent())
 
 	for {
 		resp, err := client.Chat.Completions.New(context.Background(),
