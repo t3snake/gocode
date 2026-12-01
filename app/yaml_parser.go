@@ -38,14 +38,13 @@ func ParseYamlFrontmatter(filepath string) (map[string]string, error) {
 			break
 		}
 
-		keyval := strings.Split(line, ":")
+		key, value, found := strings.Cut(line, ":")
 
-		if len(keyval) != 2 {
-			return nil, fmt.Errorf("Expected line to be of format 'key: value', got %s", line)
+		if !found {
+			fmt.Fprintf(os.Stderr, ": not found in yaml frontmatter line, skipping line\n")
+			continue
 		}
 
-		key := strings.Trim(keyval[0], " \t")
-		value := strings.Trim(keyval[1], " \t")
 		props[key] = value
 	}
 
