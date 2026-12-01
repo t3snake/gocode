@@ -277,7 +277,9 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 
 		is_valid_skill := false
 		for _, skill_data := range skills_data {
+			fmt.Fprintf(os.Stderr, "Looping through skill name: %s\n", skill_data.Name)
 			if skill_data.Name == skill_name.String() {
+				fmt.Fprintf(os.Stderr, "matched %s\n", skill_name.String())
 				is_valid_skill = true
 				final_prompt = skill_data.Prompt + "\n" + rest_of_prompt
 				messages[0] = createUserMessage(final_prompt)
