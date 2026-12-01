@@ -28,7 +28,7 @@ func ParseYamlFrontmatter(filepath string) (map[string]string, error) {
 	did_frontmatter_end := false
 
 	for i := 1; i < len(lines); i++ {
-		line := strings.Trim(lines[0], " \t")
+		line := strings.Trim(lines[i], " \t")
 
 		if line == "---" {
 			// frontmatter end
