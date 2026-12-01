@@ -271,6 +271,8 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 			rest_of_prompt = prompt[first_space_idx+1:]
 		}
 
+		fmt.Fprintf(os.Stderr, "Skill name: %s\nRest of prompt: %s\n", skill_name.String(), rest_of_prompt)
+
 		is_valid_skill := false
 		for _, skill_data := range skills_data {
 			if skill_data.Name == skill_name.String() {
@@ -290,7 +292,8 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 
 	if are_skills_available {
 		msg_len = 2
-		messages[1] = createSystemMessage(skill_msg)
+		messages[1] = messages[0]
+		messages[0] = createSystemMessage(skill_msg)
 	}
 
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
