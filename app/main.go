@@ -268,12 +268,12 @@ func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_promp
 
 			final_prompt = skill_data.Prompt + "\n" + rest_of_prompt
 
-			max_args := getSkillBodyNumOfArgs(skill_data.Prompt)
+			max_arg := getSkillBodyNumOfArgs(skill_data.Prompt)
 			possible_args := strings.Split(prompt, " ")
 
-			fmt.Fprintf(os.Stderr, "max num of args parsed from skill body: %d\n", max_args)
+			fmt.Fprintf(os.Stderr, "max arg parsed from skill body: %d\n", max_arg)
 
-			for i := range max_args {
+			for i := range max_arg + 1 {
 				// replace all short hands, like $0, $1 etc
 				str_to_replace := fmt.Sprintf("$%d", i)
 				final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
@@ -283,7 +283,7 @@ func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_promp
 				final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
 			}
 
-			all_args := strings.Join(possible_args[1:max_args], " ")
+			all_args := strings.Join(possible_args[1:max_arg], " ")
 
 			fmt.Fprintf(os.Stderr, "all args: %s\n", all_args)
 
@@ -301,7 +301,7 @@ func getSkillBodyNumOfArgs(skillbody string) int {
 	is_recording := false
 	record := ""
 
-	max_args := 0
+	max_arg := 0
 
 	for _, char := range skillbody {
 		if char == '$' {
@@ -314,13 +314,15 @@ func getSkillBodyNumOfArgs(skillbody string) int {
 			arg_num, err := strconv.Atoi(record)
 			if err != nil {
 				// ignore error, dont care
+				fmt.Fprintf(os.Stderr, "String conv error: %v", err)
+				record = ""
 				continue
 			}
 
 			record = ""
 
-			if arg_num > max_args {
-				max_args = arg_num
+			if arg_num > max_arg {
+				max_arg = arg_num
 			}
 		}
 
@@ -329,7 +331,7 @@ func getSkillBodyNumOfArgs(skillbody string) int {
 		}
 	}
 
-	return max_args
+	return max_arg
 }
 
 func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
