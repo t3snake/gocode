@@ -237,70 +237,86 @@ func parseSkills() (skill_message string, skills_data []SkillData, err error) {
 }
 
 func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_prompt string) {
-	var skill_name strings.Builder
-	first_space_idx := -1
+	var prompt_builder strings.Builder
+	arg_start_idx := -1 // either start of arg, start of rest of the prompt, or end
+	master_max_args := 0
 
-	for idx, char := range prompt {
-		if idx == 0 {
-			continue
-		}
+	// skill through slashes in multi skill have to be consecutive valid skill, or it can be interpreted as arg or prompt
+	prompt_parts := strings.Split(prompt, " \t\n")
 
-		if char == ' ' {
-			first_space_idx = idx
+	for idx, part := range prompt_parts {
+		// part could be a skill or arg
+		if part[0] == '/' && len(part) > 1 {
+			possible_skill_name := strings.Trim(part[1:], " \t\n")
+			fmt.Fprintf(os.Stderr, "Checking skill trigger in prompt: %s\n", possible_skill_name)
+
+			is_skill_valid := false
+
+			// check validity, ie. if it matches one of the registered skills
+			for _, skilldata := range skills_data {
+				cur_reg_skill_name := strings.Trim(skilldata.Name, " \t\n")
+
+				if cur_reg_skill_name != possible_skill_name {
+					continue
+				}
+
+				// match found
+				is_skill_valid = true
+				fmt.Fprintf(os.Stderr, "valid registered skill found: %s\n", cur_reg_skill_name)
+
+				// write Prompts replacing the '/' commands, replace args for the overall body
+				// (includes all sequential / commands)
+				prompt_builder.WriteString(skilldata.Prompt)
+				prompt_builder.WriteString("\n")
+
+				// calculate max args and manually replace all occurence of '$n' where n is [0, max_arg]
+				max_arg := getSkillBodyNumOfArgs(skilldata.Prompt)
+
+				if max_arg > master_max_args {
+					master_max_args = max_arg
+				}
+
+				fmt.Fprintf(os.Stderr, "max arg parsed from skill body: %d\n", max_arg)
+			}
+
+			if !is_skill_valid {
+				// if skill did not match any registered skills, consider as arg or rest of prompt
+				arg_start_idx = idx
+				break
+			}
+		} else {
+			// if part does not start with / then, consider as arg or rest of prompt
+			arg_start_idx = idx
 			break
 		}
-
-		skill_name.WriteString(string(char))
 	}
 
-	rest_of_prompt := ""
-	if first_space_idx != -1 {
-		rest_of_prompt = prompt[first_space_idx+1:]
-	}
+	possible_args := prompt_parts[arg_start_idx:]
+	rest_of_prompt := strings.Join(possible_args, " ")
 
-	fmt.Fprintf(os.Stderr, "Skill name: %s\nRest of prompt: %s\n", skill_name.String(), rest_of_prompt)
+	final_prompt += prompt_builder.String() + "\n" + rest_of_prompt
 
-	for _, skill_data := range skills_data {
-		cur_skill_name := strings.Trim(skill_data.Name, " \t")
-		fmt.Fprintf(os.Stderr, "Looping through skill name: %s\n", cur_skill_name)
-		if cur_skill_name == skill_name.String() {
-			fmt.Fprintf(os.Stderr, "matched %s\n", skill_name.String())
+	for i := range master_max_args + 1 {
+		// replace all short hands, like $0, $1 etc
+		str_to_replace := fmt.Sprintf("$%d", i)
+		if (i + 1) < len(possible_args) {
+			final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i])
+		}
 
-			final_prompt = skill_data.Prompt + "\n" + rest_of_prompt
-
-			max_arg := getSkillBodyNumOfArgs(skill_data.Prompt)
-			possible_args := strings.Split(prompt, " ")
-
-			fmt.Fprintf(os.Stderr, "max arg parsed from skill body: %d\n", max_arg)
-
-			for i := range max_arg + 1 {
-				// replace all short hands, like $0, $1 etc
-				str_to_replace := fmt.Sprintf("$%d", i)
-				if (i + 1) < len(possible_args) {
-					final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
-				}
-
-				// replace all arguments such as $ARGUMENTS[0]
-				str_to_replace = fmt.Sprintf("$ARGUMENTS[%d]", i)
-				if (i + 1) < len(possible_args) {
-					final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
-				}
-			}
-
-			all_args := ""
-			if max_arg != 0 {
-				all_args = strings.Join(possible_args[1:max_arg], " ")
-				fmt.Fprintf(os.Stderr, "all args: %s\n", all_args)
-			}
-
-			final_prompt = strings.ReplaceAll(final_prompt, "$ARGUMENTS", all_args)
-
-			return final_prompt
+		// replace all arguments such as $ARGUMENTS[0]
+		str_to_replace = fmt.Sprintf("$ARGUMENTS[%d]", i)
+		if (i + 1) < len(possible_args) {
+			final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i])
 		}
 	}
 
-	// if no valid skills found
-	return prompt
+	if master_max_args != 0 {
+		fmt.Fprintf(os.Stderr, "all args: %s\n", rest_of_prompt)
+	}
+
+	final_prompt = strings.ReplaceAll(final_prompt, "$ARGUMENTS", rest_of_prompt)
+
+	return final_prompt
 }
 
 func getSkillBodyNumOfArgs(skillbody string) int {
