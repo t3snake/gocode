@@ -276,11 +276,15 @@ func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_promp
 			for i := range max_arg + 1 {
 				// replace all short hands, like $0, $1 etc
 				str_to_replace := fmt.Sprintf("$%d", i)
-				final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
+				if (i + 1) < len(possible_args) {
+					final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
+				}
 
 				// replace all arguments such as $ARGUMENTS[0]
 				str_to_replace = fmt.Sprintf("$ARGUMENTS[%d]", i)
-				final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
+				if (i + 1) < len(possible_args) {
+					final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
+				}
 			}
 
 			all_args := ""
