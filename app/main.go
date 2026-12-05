@@ -283,9 +283,11 @@ func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_promp
 				final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
 			}
 
-			all_args := strings.Join(possible_args[1:max_arg], " ")
-
-			fmt.Fprintf(os.Stderr, "all args: %s\n", all_args)
+			all_args := ""
+			if max_arg != 0 {
+				all_args = strings.Join(possible_args[1:max_arg], " ")
+				fmt.Fprintf(os.Stderr, "all args: %s\n", all_args)
+			}
 
 			final_prompt = strings.ReplaceAll(final_prompt, "$ARGUMENTS", all_args)
 
@@ -308,7 +310,7 @@ func getSkillBodyNumOfArgs(skillbody string) int {
 			is_recording = true
 		}
 
-		if char == ' ' && is_recording {
+		if (char == ' ' || char == '\n' || char == '\t') && is_recording {
 			is_recording = false
 
 			arg_num, err := strconv.Atoi(record)
