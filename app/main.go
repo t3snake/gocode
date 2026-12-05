@@ -308,6 +308,7 @@ func getSkillBodyNumOfArgs(skillbody string) int {
 	for _, char := range skillbody {
 		if char == '$' {
 			is_recording = true
+			continue
 		}
 
 		if (char == ' ' || char == '\n' || char == '\t') && is_recording {
