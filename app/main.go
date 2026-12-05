@@ -348,7 +348,7 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 	final_prompt := prompt
 
 	// initial message with given prompt
-	if len(prompt) == 0 && prompt[0] == '/' {
+	if len(prompt) != 0 && prompt[0] == '/' {
 		final_prompt = getFinalPromptForSkill(prompt, skills_data)
 	}
 
