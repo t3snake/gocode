@@ -266,6 +266,8 @@ func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_promp
 		if cur_skill_name == skill_name.String() {
 			fmt.Fprintf(os.Stderr, "matched %s\n", skill_name.String())
 
+			final_prompt = skill_data.Prompt + "\n" + rest_of_prompt
+
 			max_args := getSkillBodyNumOfArgs(skill_data.Prompt)
 			possible_args := strings.Split(prompt, " ")
 
@@ -274,20 +276,19 @@ func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_promp
 			for i := range max_args {
 				// replace all short hands, like $0, $1 etc
 				str_to_replace := fmt.Sprintf("$%d", i)
-				rest_of_prompt := strings.ReplaceAll(rest_of_prompt, str_to_replace, possible_args[i+1])
+				final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
 
 				// replace all arguments such as $ARGUMENTS[0]
 				str_to_replace = fmt.Sprintf("$ARGUMENTS[%d]", i)
-				rest_of_prompt = strings.ReplaceAll(rest_of_prompt, str_to_replace, possible_args[i+1])
+				final_prompt = strings.ReplaceAll(final_prompt, str_to_replace, possible_args[i+1])
 			}
 
 			all_args := strings.Join(possible_args[1:max_args], " ")
 
 			fmt.Fprintf(os.Stderr, "all args: %s\n", all_args)
 
-			rest_of_prompt := strings.ReplaceAll(rest_of_prompt, "$ARGUMENTS", all_args)
+			final_prompt = strings.ReplaceAll(final_prompt, "$ARGUMENTS", all_args)
 
-			final_prompt = skill_data.Prompt + "\n" + rest_of_prompt
 			return final_prompt
 		}
 	}
