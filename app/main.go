@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/openai/openai-go/v3"
@@ -150,7 +151,7 @@ type SkillData struct {
 	Prompt      string
 }
 
-func generateSkillMessage() (skill_message string, skills_data []SkillData, err error) {
+func parseSkills() (skill_message string, skills_data []SkillData, err error) {
 	// TODO check .claude/skills folder if it exists
 	// use yaml parser on valid skill files and broadcast available skills to the ai
 	skills_registry := make([]SkillData, 0)
@@ -235,12 +236,107 @@ func generateSkillMessage() (skill_message string, skills_data []SkillData, err 
 	return content, skills_registry, nil
 }
 
+func getFinalPromptForSkill(prompt string, skills_data []SkillData) (final_prompt string) {
+	var skill_name strings.Builder
+	first_space_idx := -1
+
+	for idx, char := range prompt {
+		if idx == 0 {
+			continue
+		}
+
+		if char == ' ' {
+			first_space_idx = idx
+			break
+		}
+
+		skill_name.WriteString(string(char))
+	}
+
+	rest_of_prompt := ""
+	if first_space_idx != -1 {
+		rest_of_prompt = prompt[first_space_idx+1:]
+	}
+
+	fmt.Fprintf(os.Stderr, "Skill name: %s\nRest of prompt: %s\n", skill_name.String(), rest_of_prompt)
+
+	for _, skill_data := range skills_data {
+		cur_skill_name := strings.Trim(skill_data.Name, " \t")
+		fmt.Fprintf(os.Stderr, "Looping through skill name: %s\n", cur_skill_name)
+		if cur_skill_name == skill_name.String() {
+			fmt.Fprintf(os.Stderr, "matched %s\n", skill_name.String())
+
+			max_args := getSkillBodyNumOfArgs(skill_data.Prompt)
+			possible_args := strings.Split(prompt, " ")
+
+			fmt.Fprintf(os.Stderr, "max num of args parsed from skill body: %d\n", max_args)
+
+			for i := range max_args {
+				// replace all short hands, like $0, $1 etc
+				str_to_replace := fmt.Sprintf("$%d", i)
+				rest_of_prompt := strings.ReplaceAll(rest_of_prompt, str_to_replace, possible_args[i+1])
+
+				// replace all arguments such as $ARGUMENTS[0]
+				str_to_replace = fmt.Sprintf("$ARGUMENTS[%d]", i)
+				rest_of_prompt = strings.ReplaceAll(rest_of_prompt, str_to_replace, possible_args[i+1])
+			}
+
+			all_args := strings.Join(possible_args[1:max_args], " ")
+
+			fmt.Fprintf(os.Stderr, "all args: %s\n", all_args)
+
+			rest_of_prompt := strings.ReplaceAll(rest_of_prompt, "$ARGUMENTS", all_args)
+
+			final_prompt = skill_data.Prompt + "\n" + rest_of_prompt
+			return final_prompt
+		}
+	}
+
+	// if no valid skills found
+	return prompt
+}
+
+func getSkillBodyNumOfArgs(skillbody string) int {
+	is_recording := false
+	record := ""
+
+	max_args := 0
+
+	for _, char := range skillbody {
+		if char == '$' {
+			is_recording = true
+		}
+
+		if char == ' ' && is_recording {
+			is_recording = false
+
+			arg_num, err := strconv.Atoi(record)
+			if err != nil {
+				// ignore error, dont care
+				continue
+			}
+
+			record = ""
+
+			if arg_num > max_args {
+				max_args = arg_num
+			}
+		}
+
+		if is_recording {
+			record += string(char)
+		}
+	}
+
+	return max_args
+}
+
 func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 	// messages array that maintains chat history
 	messages := make([]openai.ChatCompletionMessageParamUnion, 100)
 
 	are_skills_available := true
-	skill_msg, skills_data, err := generateSkillMessage()
+	skill_msg, skills_data, err := parseSkills()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Err reading skill: %v\n", err)
 		are_skills_available = false
@@ -251,50 +347,11 @@ func runAgentLoop(client openai.Client, prompt string) (exitcode int) {
 	final_prompt := prompt
 
 	// initial message with given prompt
-	if prompt[0] == '/' {
-		var skill_name strings.Builder
-		first_space_idx := -1
-
-		for idx, char := range prompt {
-			if idx == 0 {
-				continue
-			}
-
-			if char == ' ' {
-				first_space_idx = idx
-				break
-			}
-
-			skill_name.WriteString(string(char))
-		}
-
-		rest_of_prompt := ""
-		if first_space_idx != -1 {
-			rest_of_prompt = prompt[first_space_idx+1:]
-		}
-
-		fmt.Fprintf(os.Stderr, "Skill name: %s\nRest of prompt: %s\n", skill_name.String(), rest_of_prompt)
-
-		is_valid_skill := false
-		for _, skill_data := range skills_data {
-			cur_skill_name := strings.Trim(skill_data.Name, " \t")
-			fmt.Fprintf(os.Stderr, "Looping through skill name: %s\n", cur_skill_name)
-			if cur_skill_name == skill_name.String() {
-				fmt.Fprintf(os.Stderr, "matched %s\n", skill_name.String())
-				is_valid_skill = true
-				final_prompt = skill_data.Prompt + "\n" + rest_of_prompt
-				messages[0] = createUserMessage(final_prompt)
-				break
-			}
-		}
-
-		if !is_valid_skill {
-			messages[0] = createUserMessage(prompt)
-		}
-
-	} else {
-		messages[0] = createUserMessage(prompt)
+	if len(prompt) == 0 && prompt[0] == '/' {
+		final_prompt = getFinalPromptForSkill(prompt, skills_data)
 	}
+
+	messages[0] = createUserMessage(final_prompt)
 
 	if are_skills_available {
 		msg_len = 2
