@@ -501,6 +501,7 @@ func renderChatMessages(c ChatState) (content string) {
 			content += c.tool_style.
 				AlignHorizontal(lipgloss.Position(lipgloss.Center)).
 				Render(fmt.Sprintf("✔ %s %s", msg.tool_name, msg.tool_args))
+			content += "\n"
 
 		default:
 			panic("unhandled default case")

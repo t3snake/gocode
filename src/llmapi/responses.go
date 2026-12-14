@@ -46,7 +46,7 @@ func GetResponsesClient(ctx context.Context) (openai.Client, error) {
 		option.WithBaseURL("https://api.openai.com/v1"),
 		option.WithHeaderDel("OpenAI-Organization"),
 		option.WithHeaderDel("OpenAI-Project"),
-		option.WithHeader("User-Agent", "GoCode/"+core.Version),
+		option.WithHeader("User-Agent", "GoCode/"+core.GocodeVersion),
 		option.WithMaxRetries(0),
 	), nil
 }

@@ -321,7 +321,7 @@ func GetClient() openai.Client {
 	client := openai.NewClient(
 		option.WithAPIKey(apiKey),
 		option.WithBaseURL(baseUrl),
-		option.WithHeader("User-Agent", "GoCode/"+core.Version),
+		option.WithHeader("User-Agent", "GoCode/"+core.GocodeVersion),
 	)
 
 	return client
