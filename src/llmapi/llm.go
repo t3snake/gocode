@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/t3snake/gocode/src/core"
@@ -34,27 +35,22 @@ type AgentLoopResult struct {
 }
 
 func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
-	var err error
-
-	// messages array that maintains chat history
-	// TODO add developer prompt, customizable?
-	messages := make([]openai.ChatCompletionMessageParamUnion, core.MessageSizeLimit)
-
-	is_new_session := false
-	i := 0
-	if len(params.Messages) == 0 {
-		is_new_session = true
-		messages[0] = createSystemMessage(getSystemPrompt())
-		i++
-	} else {
-		for ; i < len(params.Messages); i++ {
-			messages[i] = params.Messages[i]
-		}
+	settings, err := core.GetSettings()
+	if err != nil {
+		fmt.Fprintln(params.Writers.Err, err)
+		return AgentLoopResult{Retcode: 1, Messages: params.Messages}
 	}
 
-	// initialize or append message with given prompt
-	messages[i] = createUserMessage(params.UserPrompt)
-	msg_len := i + 1
+	messages := slices.Clone(params.Messages)
+	is_new_session := len(messages) == 0
+	if len(messages) >= settings.MessageSizeLimit {
+		fmt.Fprintf(params.Writers.Err, "Message count reached %d.\n", settings.MessageSizeLimit)
+		return AgentLoopResult{Retcode: 1, Messages: messages}
+	}
+	if is_new_session {
+		messages = append(messages, createSystemMessage(getSystemPrompt()))
+	}
+	messages = append(messages, createUserMessage(params.UserPrompt))
 
 	enable_edit := true
 	if is_new_session {
@@ -67,23 +63,23 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 	logger.Infof("Prompt: '%s'", params.UserPrompt)
 
 	for {
-		if msg_len >= 250 {
-			message := "Message count reached >= 250. Time to increase array size."
+		if len(messages) >= settings.MessageSizeLimit {
+			message := fmt.Sprintf("Message count reached %d.", settings.MessageSizeLimit)
 			logger.Error(message)
 			fmt.Fprintln(params.Writers.Err, message)
 			result.Retcode = 1
-			result.Messages = messages[:msg_len]
+			result.Messages = messages
 			return
 		}
 
 		// Timeout is only for single stream in the agent loop
 		// Dont defer cancellation, cancel explicitly to mark it done
-		ctx, cancel := context.WithTimeout(params.Ctx, core.StreamTimeout)
+		ctx, cancel := context.WithTimeout(params.Ctx, settings.StreamTimeout)
 
 		stream := params.Client.Chat.Completions.NewStreaming(ctx,
 			openai.ChatCompletionNewParams{
-				Model:    core.ModelName,
-				Messages: messages[:msg_len],
+				Model:    settings.ModelName,
+				Messages: messages,
 				Tools:    tool_list,
 				StreamOptions: openai.ChatCompletionStreamOptionsParam{
 					IncludeObfuscation: openai.Bool(true),
@@ -155,11 +151,11 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 
 		switch {
 		case errors.Is(ctxErr, context.DeadlineExceeded):
-			timeout := "stream timed out (> 3 minutes)"
+			timeout := fmt.Sprintf("stream timed out after %s", settings.StreamTimeout)
 			logger.Error(timeout)
 			fmt.Fprintf(params.Writers.Err, "%s\n", timeout)
 
-			result.Messages = messages[:msg_len]
+			result.Messages = messages
 			result.Retcode = 1
 			return
 
@@ -173,7 +169,7 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 			logger.Errorf("%v", err)
 			fmt.Fprintf(params.Writers.Err, "%v\n", err)
 
-			result.Messages = messages[:msg_len]
+			result.Messages = messages
 			result.Retcode = 1
 			return
 		}
@@ -182,20 +178,26 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 			logger.Error("No choices in LLM response.")
 			fmt.Fprintln(params.Writers.Err, "Error: No choices in LLM response")
 
-			result.Messages = messages[:msg_len]
+			result.Messages = messages
 			result.Retcode = 1
 			return
 		}
 
 		choice := acc.Choices[0]
 
-		// always add response to message array with assistant role
-		messages[msg_len] = createAssistantMessageFromResponse(choice)
-		msg_len++
+		// Reserve a result for each call before running any of them.
+		tool_calls := choice.Message.ToolCalls
+		if len(messages)+1+len(tool_calls) > settings.MessageSizeLimit {
+			fmt.Fprintf(params.Writers.Err, "Response would exceed the message limit of %d.\n", settings.MessageSizeLimit)
+			return AgentLoopResult{Retcode: 1, Messages: messages}
+		}
+		messages = append(messages, createAssistantMessageFromResponse(choice))
+		tool_result_start := len(messages)
+		for _, tool_call := range tool_calls {
+			messages = append(messages, createToolMessage(tool_call.ID, "Tool call was not executed because the turn stopped."))
+		}
 
-		results := make([]string, len(choice.Message.ToolCalls))
-		if choice.FinishReason == "tool_calls" && len(choice.Message.ToolCalls) != 0 {
-			tool_calls := choice.Message.ToolCalls
+		if choice.FinishReason == "tool_calls" && len(tool_calls) != 0 {
 			for idx, tool_call := range tool_calls {
 				// TODO should be blocked until user gives permission
 				if params.LlmToTui != nil {
@@ -216,26 +218,29 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 						logger.Info("User did not allow tool call")
 						fmt.Fprintf(params.Writers.Err, "User did not allow tool call")
 
-						result.Messages = messages[:msg_len]
+						result.Messages = messages
 						result.Retcode = 1
 						return
 					}
 				}
 
-				tool_ctx, cancel_tool := context.WithTimeout(params.Ctx, core.ToolExecutionTimeout)
+				tool_ctx, cancel_tool := context.WithTimeout(params.Ctx, settings.ToolExecutionTimeout)
 
-				results[idx], err = tools.ExecuteToolCall(tool_call, tool_ctx)
+				result_text, err := tools.ExecuteToolCall(tool_call, tool_ctx)
 
 				ctxErr = tool_ctx.Err()
 				cancel_tool()
+				if ctxErr != nil {
+					messages[tool_result_start+idx] = createToolMessage(tool_call.ID, ctxErr.Error())
+				}
 
 				switch {
 				case errors.Is(ctxErr, context.DeadlineExceeded):
-					timeout := "tool execution timed out (> 5 minutes)"
+					timeout := fmt.Sprintf("tool execution timed out after %s", settings.ToolExecutionTimeout)
 					logger.Error(timeout)
 					fmt.Fprintf(params.Writers.Err, "%s\n", timeout)
 
-					result.Messages = messages[:msg_len]
+					result.Messages = messages
 					result.Retcode = 1
 					return
 
@@ -243,7 +248,7 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 					logger.Warningf("Note: execution of tool %s aborted due to interruption", tool_call.Function.Name)
 					fmt.Fprintf(params.Writers.Err, "Note: execution of tool %s aborted due to interruption", tool_call.Function.Name)
 
-					result.Messages = messages[:msg_len]
+					result.Messages = messages
 					result.Retcode = 1
 					return
 
@@ -253,20 +258,15 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 					logger.Errorf("%v", err)
 					fmt.Fprintf(params.Writers.Err, "%s\n", err.Error())
 
-					messages[msg_len] = createToolMessage(tool_call.ID, err.Error())
-					msg_len++
+					messages[tool_result_start+idx] = createToolMessage(tool_call.ID, err.Error())
 
 					continue
 				}
 
-				var tool_result string
-
-				// TODO currently hardcoded in core/config.go - Need setting for "on/off" and "when to truncate"
-				trunc_limit := core.ToolResultLogTruncLimit
-				if len(results[idx]) < trunc_limit {
-					tool_result = results[idx]
-				} else {
-					tool_result = results[idx][:trunc_limit] + "...(truncated)"
+				tool_result := result_text
+				trunc_limit := settings.ToolResultLogTruncLimit
+				if len(result_text) > trunc_limit {
+					tool_result = result_text[:trunc_limit] + "...(truncated)"
 				}
 
 				tool_log := fmt.Sprintf("Tool info\nname: %s\nparams: %s\nresult: %s\n", tool_call.Function.Name, tool_call.Function.Arguments, tool_result)
@@ -278,13 +278,12 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 					l2t := initLlm2Tui()
 					l2t.IsToolResult = true
 					l2t.ToolId = tool_call.ID
-					l2t.ToolResult = results[idx]
+					l2t.ToolResult = result_text
 
 					params.LlmToTui <- l2t
 				}
 
-				messages[msg_len] = createToolMessage(tool_call.ID, results[idx])
-				msg_len++
+				messages[tool_result_start+idx] = createToolMessage(tool_call.ID, result_text)
 			}
 
 			if params.LlmToTui != nil {
@@ -303,16 +302,20 @@ func RunAgentLoop(params AgentLoopParams) (result AgentLoopResult) {
 		}
 	}
 
-	result.Messages = messages[:msg_len]
+	result.Messages = messages
 	result.Retcode = 0
 	return
 }
 
-func GetClient() openai.Client {
+func GetClient() (openai.Client, error) {
+	settings, err := core.GetSettings()
+	if err != nil {
+		return openai.Client{}, err
+	}
 	apiKey := os.Getenv("OPENROUTER_API_KEY")
 	baseUrl := os.Getenv("OPENROUTER_BASE_URL")
 	if baseUrl == "" {
-		baseUrl = core.LocalLlmEndpoint
+		baseUrl = settings.LocalLlmEndpoint
 	}
 
 	if apiKey == "" {
@@ -324,7 +327,7 @@ func GetClient() openai.Client {
 		option.WithHeader("User-Agent", "GoCode/"+core.GocodeVersion),
 	)
 
-	return client
+	return client, nil
 }
 
 // Register list of tools to be advertised to the LLM

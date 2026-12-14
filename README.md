@@ -35,6 +35,31 @@ OR
 - Use commandline argument `-p "<your prompt>"` to run agent loop for your prompt.
 - Use without params to use the TUI
 
+## Application settings
+
+Create `gocode/settings.json` in the OS user config directory to change the
+defaults below. On Linux the usual path is `~/.config/gocode/settings.json`.
+You can omit any field. Restart GoCode after you edit the file.
+
+```json
+{
+  "stream-timeout": "5m",
+  "tool-execution-timeout": "5m",
+  "jev-request-timeout": "5s",
+  "message-size-limit": 255,
+  "tool-result-log-trunc-limit": 300,
+  "jev-model-name": "jev-latest",
+  "jev-endpoint": "https://api.typesafe.ai/v1/systemone",
+  "local-llm-endpoint": "http://localhost:8080/v1",
+  "model-name": "system"
+}
+```
+
+Use positive durations such as `"30s"` or `"2m30s"`. The message limit counts
+messages, including tool results, and must be at least 3. The log limit counts
+bytes and can be zero. `OPENROUTER_BASE_URL` overrides `local-llm-endpoint`.
+The `model-name` setting selects the Chat Completions model.
+
 ## Sign in with ChatGPT
 
 Run `go run ./src -login`, then open the underlined **Continue with ChatGPT**
@@ -45,8 +70,13 @@ waits up to five minutes; use Ctrl+C to cancel. Keep the URL private because a
 returning sign-in can include the saved ID token.
 
 This saves one account's issued client ID, verified identity, tokens, granted scopes, and expiry
-in `gocode/settings.json` under the OS user config directory. On Unix, the file
-has owner-only permissions. Keep this file private: it contains credentials.
+in `gocode/siwc.json` under the OS user config directory. GoCode writes compact,
+unencrypted JSON with owner-only permissions on Unix (`0600`). Other programs
+running as the same user can read this file. Keep it private.
+
+GoCode moves old sign-in data from `settings.json` to `siwc.json` when it loads
+settings. If the files contain different sign-in data, migration stops and
+keeps both files.
 
 Run the same command to sign in again with the saved registration and host ID.
 If token exchange or verification fails after registration, its issued client ID

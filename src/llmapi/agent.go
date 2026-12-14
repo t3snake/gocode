@@ -16,7 +16,7 @@ const ResponsesAPI = "responses"
 
 type SelectedAgentLoopParams struct {
 	API               string // ChatCompletionsAPI (also the empty default) or ResponsesAPI.
-	Model             string // Required only for Responses; Chat Completions uses core.ModelName.
+	Model             string // Required only for Responses; Chat Completions uses model-name from settings.json.
 	Ctx               context.Context
 	UserPrompt        string
 	Writers           core.Writers
@@ -50,8 +50,14 @@ func RunSelectedAgentLoop(params SelectedAgentLoopParams) (result SelectedAgentL
 	result.ResponsesMessages = params.ResponsesMessages
 	switch params.API {
 	case "", ChatCompletionsAPI:
+		client, err := GetClient()
+		if err != nil {
+			fmt.Fprintf(params.Writers.Err, "Read settings: %v\n", err)
+			result.Retcode = 1
+			return
+		}
 		chat_result := RunAgentLoop(AgentLoopParams{
-			Client: GetClient(), Ctx: params.Ctx, UserPrompt: params.UserPrompt,
+			Client: client, Ctx: params.Ctx, UserPrompt: params.UserPrompt,
 			Writers: params.Writers, Messages: params.ChatMessages,
 			LlmToTui: params.LlmToTui, TuiToLlm: params.TuiToLlm,
 		})

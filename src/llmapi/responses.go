@@ -34,7 +34,7 @@ type ResponsesAgentLoopResult struct {
 	Messages responses.ResponseInputParam
 }
 
-// GetResponsesClient uses settings.json credentials. It does not run inference.
+// GetResponsesClient uses siwc.json credentials. It does not run inference.
 // See https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.
 func GetResponsesClient(ctx context.Context) (openai.Client, error) {
 	access_token, err := openaisiwc.GetAccessToken(ctx)
@@ -81,8 +81,13 @@ func RunResponsesAgentLoop(params ResponsesAgentLoopParams) (result ResponsesAge
 	if loop_err = params.Ctx.Err(); loop_err != nil {
 		return
 	}
-	if len(messages) >= core.MessageSizeLimit {
-		loop_err = fmt.Errorf("message count reached %d", core.MessageSizeLimit)
+	settings, err := core.GetSettings()
+	if err != nil {
+		loop_err = err
+		return
+	}
+	if len(messages) >= settings.MessageSizeLimit {
+		loop_err = fmt.Errorf("message count reached %d", settings.MessageSizeLimit)
 		return
 	}
 
@@ -102,11 +107,11 @@ func RunResponsesAgentLoop(params ResponsesAgentLoopParams) (result ResponsesAge
 		if loop_err = params.Ctx.Err(); loop_err != nil {
 			return
 		}
-		if len(messages) >= core.MessageSizeLimit {
-			loop_err = fmt.Errorf("message count reached %d", core.MessageSizeLimit)
+		if len(messages) >= settings.MessageSizeLimit {
+			loop_err = fmt.Errorf("message count reached %d", settings.MessageSizeLimit)
 			return
 		}
-		stream_ctx, cancel := context.WithTimeout(params.Ctx, core.StreamTimeout)
+		stream_ctx, cancel := context.WithTimeout(params.Ctx, settings.StreamTimeout)
 		stream := params.Client.Responses.NewStreaming(stream_ctx, responses.ResponseNewParams{
 			Model:   shared.ResponsesModel(params.Model),
 			Input:   responses.ResponseNewParamsInputUnion{OfInputItemList: messages},
@@ -170,8 +175,8 @@ func RunResponsesAgentLoop(params ResponsesAgentLoopParams) (result ResponsesAge
 				tool_calls = append(tool_calls, output.AsFunctionCall())
 			}
 		}
-		if len(messages)+len(output_items)+len(tool_calls) > core.MessageSizeLimit {
-			loop_err = fmt.Errorf("response would exceed the message limit of %d", core.MessageSizeLimit)
+		if len(messages)+len(output_items)+len(tool_calls) > settings.MessageSizeLimit {
+			loop_err = fmt.Errorf("response would exceed the message limit of %d", settings.MessageSizeLimit)
 			return
 		}
 		messages = append(messages, output_items...)
@@ -219,7 +224,7 @@ func RunResponsesAgentLoop(params ResponsesAgentLoopParams) (result ResponsesAge
 
 			// The existing executor accepts Chat Completions calls. Only its input
 			// shape changes here; the tool code and registration stay in tools.go.
-			tool_ctx, cancel_tool := context.WithTimeout(params.Ctx, core.ToolExecutionTimeout)
+			tool_ctx, cancel_tool := context.WithTimeout(params.Ctx, settings.ToolExecutionTimeout)
 			var tool_result string
 			var tool_err error
 			if tool_call.Namespace != "gocode" {
@@ -241,8 +246,8 @@ func RunResponsesAgentLoop(params ResponsesAgentLoopParams) (result ResponsesAge
 			}
 			messages[tool_result_start+idx] = createResponsesToolMessage(tool_call, tool_result)
 			tool_log_result := tool_result
-			if len(tool_log_result) > core.ToolResultLogTruncLimit {
-				tool_log_result = tool_log_result[:core.ToolResultLogTruncLimit] + "...(truncated)"
+			if len(tool_log_result) > settings.ToolResultLogTruncLimit {
+				tool_log_result = tool_log_result[:settings.ToolResultLogTruncLimit] + "...(truncated)"
 			}
 			logger.Infof("Tool info\nname: %s\nparams: %s\nresult: %s\n", tool_call.Name, tool_call.Arguments, tool_log_result)
 			if loop_err = sendResponsesEvent(params.Ctx, params.LlmToTui, core.Llm2Tui{

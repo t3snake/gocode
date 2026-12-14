@@ -12,27 +12,27 @@ func TestSettingsFailedWriteKeepsSavedAccount(t *testing.T) {
 	t.Setenv("HOME", config_dir)
 	t.Setenv("XDG_CONFIG_HOME", config_dir)
 	t.Setenv("AppData", config_dir)
-	old_settings, old_loaded := settings, is_settings_loaded
-	defer func() { settings, is_settings_loaded = old_settings, old_loaded }()
+	old_settings, old_loaded := siwc, is_siwc_loaded
+	defer func() { siwc, is_siwc_loaded = old_settings, old_loaded }()
 
-	config_path, err := GetOrInitConfig()
+	config_path, err := GetOrInitConfig("siwc.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Start with a settings file in the old format and with broad permissions.
+	// Start with a credentials file with broad permissions.
 	legacy := `{"openai-client-id":"client","host-id":"host","id-token-hint":"old-token"}`
 	if err := os.WriteFile(config_path, []byte(legacy), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := LoadSettings(); err != nil {
+	if err := LoadSIWC(); err != nil {
 		t.Fatal(err)
 	}
-	account, err := GetSettings()
+	account, err := GetSIWC()
 	if err != nil || account.IDTokenHint != "old-token" {
 		t.Fatalf("old ID-token hint was not loaded: %v", err)
 	}
 	account.AccessToken = "saved-token"
-	if err := SaveSettings(account); err != nil {
+	if err := SaveSIWC(account); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(config_path)
@@ -53,14 +53,14 @@ func TestSettingsFailedWriteKeepsSavedAccount(t *testing.T) {
 	}
 	replacement := account
 	replacement.AccessToken = "unsaved-token"
-	if err := SaveSettings(replacement); err == nil {
+	if err := SaveSIWC(replacement); err == nil {
 		t.Fatal("save succeeded with a directory in place of the file")
 	}
-	cached, err := GetSettings()
+	cached, err := GetSIWC()
 	if err != nil || cached != account {
 		t.Fatalf("failed save changed the cached account: %v", err)
 	}
-	temp_files, err := filepath.Glob(filepath.Join(filepath.Dir(config_path), ".settings-*"))
+	temp_files, err := filepath.Glob(filepath.Join(filepath.Dir(config_path), ".siwc.json-*"))
 	if err != nil || len(temp_files) != 0 {
 		t.Fatalf("failed save left temporary credentials: %v", err)
 	}
@@ -70,10 +70,10 @@ func TestSettingsFailedWriteKeepsSavedAccount(t *testing.T) {
 	if err := os.Rename(backup_path, config_path); err != nil {
 		t.Fatal(err)
 	}
-	if err := LoadSettings(); err != nil {
+	if err := LoadSIWC(); err != nil {
 		t.Fatal(err)
 	}
-	reloaded, err := GetSettings()
+	reloaded, err := GetSIWC()
 	if err != nil || reloaded != account {
 		t.Fatalf("saved account changed after failed write: %v", err)
 	}

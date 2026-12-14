@@ -163,7 +163,7 @@ func TestLoginFlow(t *testing.T) {
 	t.Setenv("HOME", config_dir)
 	t.Setenv("XDG_CONFIG_HOME", config_dir)
 	t.Setenv("AppData", config_dir)
-	if err := core.LoadSettings(); err != nil {
+	if err := core.LoadSIWC(); err != nil {
 		t.Fatal(err)
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -197,7 +197,7 @@ func TestLoginFlow(t *testing.T) {
 	}
 	for _, tt := range test_cases {
 		t.Run(tt.name, func(t *testing.T) {
-			before, err := core.GetSettings()
+			before, err := core.GetSIWC()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -276,15 +276,15 @@ func TestLoginFlow(t *testing.T) {
 			if exchanges != want_exchanges {
 				t.Fatalf("exchanged %d codes, want %d", exchanges, want_exchanges)
 			}
-			if err := core.LoadSettings(); err != nil {
+			if err := core.LoadSIWC(); err != nil {
 				t.Fatal(err)
 			}
-			saved, err := core.GetSettings()
+			saved, err := core.GetSIWC()
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tt.name == "exchange failure" {
-				if saved != (core.Settings{HostID: host_id, PendingOpenAIClientID: "oaiapp_test"}) {
+				if saved != (core.SIWC{HostID: host_id, PendingOpenAIClientID: "oaiapp_test"}) {
 					t.Fatal("failed registration was not saved for retry")
 				}
 			} else if tt.want_error != "" {
@@ -296,7 +296,7 @@ func TestLoginFlow(t *testing.T) {
 				saved.ExpiresAt.Before(time.Now().Add(59*time.Minute)) || PlanUsageEnabled(saved.Scope) != (tt.name != "no plan scope") {
 				t.Fatal("verified credentials were not saved")
 			}
-			config_path, err := core.GetOrInitConfig()
+			config_path, err := core.GetOrInitConfig("siwc.json")
 			if err != nil {
 				t.Fatal(err)
 			}

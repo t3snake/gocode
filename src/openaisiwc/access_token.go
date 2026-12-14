@@ -22,20 +22,20 @@ func GetAccessToken(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	settings, err := core.GetSettings()
+	account, err := core.GetSIWC()
 	if err != nil {
-		return "", fmt.Errorf("read SIWC settings: %w", err)
+		return "", fmt.Errorf("read SIWC account: %w", err)
 	}
-	if settings.OpenAIClientID == "" || settings.AccessToken == "" {
+	if account.OpenAIClientID == "" || account.AccessToken == "" {
 		return "", fmt.Errorf("SIWC credentials are missing; run gocode -login")
 	}
-	if !PlanUsageEnabled(settings.Scope) {
+	if !PlanUsageEnabled(account.Scope) {
 		return "", fmt.Errorf("ChatGPT plan usage was not granted; run gocode -login")
 	}
-	if time.Now().Add(time.Minute).Before(settings.ExpiresAt) {
-		return settings.AccessToken, nil
+	if time.Now().Add(time.Minute).Before(account.ExpiresAt) {
+		return account.AccessToken, nil
 	}
-	if settings.RefreshToken == "" {
+	if account.RefreshToken == "" {
 		return "", fmt.Errorf("SIWC token needs renewal but no refresh token is saved; run gocode -login")
 	}
 
@@ -44,8 +44,8 @@ func GetAccessToken(ctx context.Context) (string, error) {
 	request_time := time.Now()
 	tokens, err := exchangeCode(refresh_ctx, url.Values{
 		"grant_type":    {"refresh_token"},
-		"client_id":     {settings.OpenAIClientID},
-		"refresh_token": {settings.RefreshToken},
+		"client_id":     {account.OpenAIClientID},
+		"refresh_token": {account.RefreshToken},
 		"resource":      {"https://api.openai.com/v1"},
 	})
 	if err != nil {
@@ -54,18 +54,18 @@ func GetAccessToken(ctx context.Context) (string, error) {
 	if tokens.RefreshToken == "" {
 		return "", fmt.Errorf("SIWC renewal returned no replacement refresh token; run gocode -login")
 	}
-	settings.AccessToken = tokens.AccessToken
-	settings.RefreshToken = tokens.RefreshToken
-	settings.ExpiresAt = request_time.Add(time.Duration(tokens.ExpiresIn) * time.Second)
+	account.AccessToken = tokens.AccessToken
+	account.RefreshToken = tokens.RefreshToken
+	account.ExpiresAt = request_time.Add(time.Duration(tokens.ExpiresIn) * time.Second)
 	if tokens.Scope != "" {
-		settings.Scope = tokens.Scope
+		account.Scope = tokens.Scope
 	}
 	// Keep the identity and ID-token hint validated during sign-in.
-	if err := core.SaveSettings(settings); err != nil {
+	if err := core.SaveSIWC(account); err != nil {
 		return "", fmt.Errorf("save renewed SIWC credentials: %w", err)
 	}
-	if !PlanUsageEnabled(settings.Scope) {
+	if !PlanUsageEnabled(account.Scope) {
 		return "", fmt.Errorf("ChatGPT plan usage was not granted after token renewal")
 	}
-	return settings.AccessToken, nil
+	return account.AccessToken, nil
 }

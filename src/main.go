@@ -27,13 +27,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Sign-in failed: %v\n", err)
 			os.Exit(1)
 		}
-		settings, err := core.GetSettings()
+		account, err := core.GetSIWC()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Read saved sign-in: %v\n", err)
 			os.Exit(1)
 		}
 		fmt.Println("ChatGPT sign-in saved.")
-		if !openaisiwc.PlanUsageEnabled(settings.Scope) {
+		if !openaisiwc.PlanUsageEnabled(account.Scope) {
 			fmt.Println("ChatGPT plan usage was not granted.")
 		}
 		return
@@ -61,7 +61,11 @@ func main() {
 			panic("Prompt must not be empty")
 		}
 
-		client := llmapi.GetClient()
+		client, err := llmapi.GetClient()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Read settings: %v\n", err)
+			os.Exit(1)
+		}
 
 		logger.Info("gocode started in prompt mode.")
 
@@ -85,6 +89,10 @@ func main() {
 		os.Exit(result.Retcode)
 	}
 
+	if err := core.LoadSettings(); err != nil {
+		fmt.Fprintf(os.Stderr, "Read settings: %v\n", err)
+		os.Exit(1)
+	}
 	logger.Info("gocode started in TUI mode.")
 
 	// else start TUI
