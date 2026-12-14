@@ -41,7 +41,10 @@ func promptLlm(
 		var display_out strings.Builder
 		var display_err strings.Builder
 
-		client := llmapi.GetClient()
+		client, err := llmapi.GetClient()
+		if err != nil {
+			return ChatResult{prev_messages: prev_messages, err: err.Error(), is_err: true}
+		}
 
 		agent_loop_params := llmapi.AgentLoopParams{
 			Client:     client,

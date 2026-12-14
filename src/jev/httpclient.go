@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/t3snake/gocode/src/core"
 	"github.com/t3snake/gocode/src/logger"
@@ -77,18 +76,24 @@ func (e *APIError) Error() string {
 type Client struct {
 	http_client *http.Client
 	model       string
+	endpoint    string
 	api_key     string
 }
 
-// NewClient reads TYPESAFE_API_KEY. Requests have a one-minute timeout by default.
+// NewClient reads TYPESAFE_API_KEY. Use the Jev parameters from settings.json.
 func NewClient() (*Client, error) {
 	key := strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY"))
 	if key == "" {
 		return nil, fmt.Errorf("jev: TYPESAFE_API_KEY is not set")
 	}
+	settings, err := core.GetSettings()
+	if err != nil {
+		return nil, err
+	}
 	return &Client{
-		http_client: &http.Client{Timeout: 5 * time.Second},
-		model:       core.JevModelName,
+		http_client: &http.Client{Timeout: settings.JevRequestTimeout},
+		model:       settings.JevModelName,
+		endpoint:    settings.JevEndpoint,
 		api_key:     key,
 	}, nil
 }
@@ -126,7 +131,7 @@ func (c *Client) Evaluate(ctx context.Context, state any, questions map[string]Q
 	request, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		core.JevEndpoint,
+		c.endpoint,
 		bytes.NewReader(requestBody),
 	)
 

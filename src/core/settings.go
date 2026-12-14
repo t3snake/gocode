@@ -1,122 +1,86 @@
 package core
 
 import (
-	"encoding/json/v2"
 	"errors"
 	"os"
-	"path/filepath"
-	"time"
 )
 
-// Settings holds the values stored in the config file.
-type Settings struct {
-	OpenAIClientID        string    `json:"openai-client-id,omitempty"`
-	IDTokenHint           string    `json:"id-token-hint,omitempty"`
-	PendingOpenAIClientID string    `json:"pending-openai-client-id,omitempty"`
-	HostID                string    `json:"host-id,omitempty"`
-	Subject               string    `json:"subject,omitempty"`
-	Email                 string    `json:"email,omitempty"`
-	AccessToken           string    `json:"access-token,omitempty"`
-	RefreshToken          string    `json:"refresh-token,omitempty"`
-	Scope                 string    `json:"scope,omitempty"`
-	ExpiresAt             time.Time `json:"expires-at,omitzero"`
-}
-
-// Globals
-
-// is_settings_loaded indicates if the settings were already read from the config
-var is_settings_loaded bool = false
-
-// settings represents the settings read from the config file
 var settings Settings
+var is_settings_loaded bool
 
-// LoadSettings will read the config json and load the settings. Also see [GetSettings].
-// A missing file loads empty settings. Other errors keep the previous settings.
-//
-// This function does not create a "settings.json" if the file is not present. That is done in [SaveSettings]
+// LoadSettings starts from defaults so users can set only the fields they need.
 func LoadSettings() error {
-	var new_settings Settings
-
-	config_file_path, err := GetOrInitConfig()
+	path, err := GetOrInitConfig("settings.json")
 	if err != nil {
 		return err
 	}
-
-	content, err := os.ReadFile(config_file_path)
+	var file struct {
+		Settings
+		SIWC // Older versions saved sign-in data in settings.json.
+	}
+	file.Settings = DefaultSettings()
+	err = readJSON(path, &file, settings_json)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-
-	if err == nil {
-		if err := json.Unmarshal(content, &new_settings); err != nil {
+	if err := file.Settings.Validate(); err != nil {
+		return err
+	}
+	if file.SIWC != (SIWC{}) {
+		if err := migrateSIWC(file.SIWC); err != nil {
 			return err
 		}
+		// Remove credentials only after the separate file is safe.
+		if err := writeJSON("settings.json", file.Settings, settings_json); err != nil {
+			return err
+		}
+		siwc = file.SIWC
+		is_siwc_loaded = true
 	}
-
+	settings = file.Settings
 	is_settings_loaded = true
-	settings = new_settings
 	return nil
 }
 
-// GetSettings will return a copy of the settings from the parsed config json.
-// If the settings were never read from the config json, this will read it using [LoadSettings].
+func migrateSIWC(legacy SIWC) error {
+	var saved SIWC
+	err := readSIWC(&saved)
+	if errors.Is(err, os.ErrNotExist) {
+		return writeJSON("siwc.json", legacy)
+	}
+	if err != nil {
+		return err
+	}
+	// A previous attempt may have saved siwc.json but failed to replace settings.json.
+	if saved != legacy {
+		return errors.New("settings.json and siwc.json contain different sign-in data; both files were kept")
+	}
+	return nil
+}
+
 func GetSettings() (Settings, error) {
 	if !is_settings_loaded {
-		err := LoadSettings()
-		if err != nil {
+		if err := LoadSettings(); err != nil {
 			return Settings{}, err
 		}
 	}
-
 	return settings, nil
 }
 
 func SaveSettings(new_settings Settings) error {
-	config_file_path, err := GetOrInitConfig()
-	if err != nil {
+	if err := new_settings.Validate(); err != nil {
 		return err
 	}
-
-	json_bytes, err := json.Marshal(new_settings)
-	if err != nil {
+	// Migrate an old file even when the first operation is a save.
+	if !is_settings_loaded {
+		if err := LoadSettings(); err != nil {
+			return err
+		}
+	}
+	if err := writeJSON("settings.json", new_settings, settings_json); err != nil {
 		return err
 	}
-
-	temp_file, err := os.CreateTemp(filepath.Dir(config_file_path), ".settings-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp_file.Name())
-	_, write_err := temp_file.Write(json_bytes)
-	close_err := temp_file.Close()
-	if write_err != nil {
-		return write_err
-	}
-	if close_err != nil {
-		return close_err
-	}
-	if err := os.Rename(temp_file.Name(), config_file_path); err != nil {
-		return err
-	}
-
-	settings = new_settings // only replace if settings was successfully written, else keep the old value
+	settings = new_settings
 	is_settings_loaded = true
 	return nil
-}
-
-// GetOrInitConfig returns the path to the config/settings file.
-// This will create gocode directory in User config folder if it does not exist.
-func GetOrInitConfig() (string, error) {
-	usr_conf_dir, err := os.UserConfigDir()
-	if err != nil {
-		// default settings
-		return "", err
-	}
-
-	gc_conf_dir := filepath.Join(usr_conf_dir, "gocode")
-	if err := os.MkdirAll(gc_conf_dir, 0700); err != nil {
-		return "", err
-	}
-
-	return filepath.Join(gc_conf_dir, "settings.json"), nil
 }

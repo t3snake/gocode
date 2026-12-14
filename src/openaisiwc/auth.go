@@ -23,17 +23,17 @@ func LoginChatGPT(ctx context.Context, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	settings, err := core.GetSettings()
+	account, err := core.GetSIWC()
 	if err != nil {
 		return err
 	}
-	settings.HostID, err = getAndPersistHostId(settings)
+	account.HostID, err = getAndPersistHostId(account)
 	if err != nil {
 		return err
 	}
 
 	state := rand.Text()
-	listener, err := startCallbackListener(state, getStoredClientId(settings))
+	listener, err := startCallbackListener(state, getStoredClientId(account))
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func LoginChatGPT(ctx context.Context, out io.Writer) error {
 		listener.server.Close()
 	}()
 	params := url.Values{}
-	verifier := fillQueryParams(params, settings, listener.uri, state)
+	verifier := fillQueryParams(params, account, listener.uri, state)
 	sign_in_uri := core.OpenAiSiwcAuthEndpoint + "?" + params.Encode()
 	// OSC 8 sets the target; SGR adds a visible underline and color.
 	// Keep the plain URL separate for terminals that do not support hyperlinks.
@@ -64,9 +64,9 @@ func LoginChatGPT(ctx context.Context, out io.Writer) error {
 	}
 	client_id := result.client_id
 	// Keep a new registration for retries, but do not activate unverified credentials.
-	if settings.OpenAIClientID == "" && settings.PendingOpenAIClientID == "" {
-		settings.PendingOpenAIClientID = client_id
-		if err := core.SaveSettings(settings); err != nil {
+	if account.OpenAIClientID == "" && account.PendingOpenAIClientID == "" {
+		account.PendingOpenAIClientID = client_id
+		if err := core.SaveSIWC(account); err != nil {
 			return err
 		}
 	}
@@ -91,42 +91,42 @@ func LoginChatGPT(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if settings.Subject != "" && identity.Subject != settings.Subject {
+	if account.Subject != "" && identity.Subject != account.Subject {
 		return fmt.Errorf("signed-in account does not match the saved account")
 	}
-	settings.OpenAIClientID = client_id
-	settings.PendingOpenAIClientID = ""
-	settings.Subject = identity.Subject
-	settings.Email = identity.Email
-	settings.IDTokenHint = tokens.IDToken
-	settings.AccessToken = tokens.AccessToken
-	settings.RefreshToken = tokens.RefreshToken
-	settings.Scope = tokens.Scope
-	settings.ExpiresAt = expires_at
-	return core.SaveSettings(settings)
+	account.OpenAIClientID = client_id
+	account.PendingOpenAIClientID = ""
+	account.Subject = identity.Subject
+	account.Email = identity.Email
+	account.IDTokenHint = tokens.IDToken
+	account.AccessToken = tokens.AccessToken
+	account.RefreshToken = tokens.RefreshToken
+	account.Scope = tokens.Scope
+	account.ExpiresAt = expires_at
+	return core.SaveSIWC(account)
 }
 
 // getStoredClientId also returns an unfinished registration so a retry can use it.
-func getStoredClientId(settings core.Settings) string {
-	if settings.OpenAIClientID != "" {
-		return settings.OpenAIClientID
+func getStoredClientId(account core.SIWC) string {
+	if account.OpenAIClientID != "" {
+		return account.OpenAIClientID
 	}
-	return settings.PendingOpenAIClientID
+	return account.PendingOpenAIClientID
 }
 
-func fillQueryParams(params url.Values, settings core.Settings, callback_uri, state string) string {
-	client_id := getStoredClientId(settings)
+func fillQueryParams(params url.Values, account core.SIWC, callback_uri, state string) string {
+	client_id := getStoredClientId(account)
 	if client_id == "" {
 		params.Set("client_id", "dynamic_agent_client")
 		params.Set("agent_name_hint", "gocode")
 	} else {
 		params.Set("client_id", client_id)
-		if settings.OpenAIClientID != "" && settings.IDTokenHint != "" {
-			params.Set("id_token_hint", settings.IDTokenHint)
+		if account.OpenAIClientID != "" && account.IDTokenHint != "" {
+			params.Set("id_token_hint", account.IDTokenHint)
 		}
 	}
 
-	params.Set("ext_agent_host_id", settings.HostID)
+	params.Set("ext_agent_host_id", account.HostID)
 	params.Set("response_type", "code")
 	params.Set("redirect_uri", callback_uri)
 	params.Set("scope", "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct")
@@ -144,13 +144,13 @@ func fillQueryParams(params url.Values, settings core.Settings, callback_uri, st
 	return verifier
 }
 
-func getAndPersistHostId(settings core.Settings) (string, error) {
-	if settings.HostID != "" {
-		return settings.HostID, nil
+func getAndPersistHostId(account core.SIWC) (string, error) {
+	if account.HostID != "" {
+		return account.HostID, nil
 	}
-	settings.HostID = "urn:uuid:" + uuid.NewV4().String()
-	err := core.SaveSettings(settings)
-	return settings.HostID, err
+	account.HostID = "urn:uuid:" + uuid.NewV4().String()
+	err := core.SaveSIWC(account)
+	return account.HostID, err
 }
 
 type tokenResponse struct {

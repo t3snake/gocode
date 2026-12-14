@@ -8,18 +8,18 @@ import (
 func TestSettingsJSON(t *testing.T) {
 	test_cases := []struct {
 		name     string
-		settings Settings
+		settings SIWC
 		want     string
 	}{
 		{name: "empty", want: `{}`},
 		{
 			name:     "host only",
-			settings: Settings{HostID: "urn:uuid:test"},
+			settings: SIWC{HostID: "urn:uuid:test"},
 			want:     `{"host-id":"urn:uuid:test"}`,
 		},
 		{
 			name: "all fields",
-			settings: Settings{
+			settings: SIWC{
 				OpenAIClientID: "client",
 				IDTokenHint:    "token",
 				HostID:         "host",
@@ -38,7 +38,7 @@ func TestSettingsJSON(t *testing.T) {
 				t.Fatalf("got %s, want %s", json_bytes, tt.want)
 			}
 
-			var parsed_settings Settings
+			var parsed_settings SIWC
 			if err := json.Unmarshal([]byte(tt.want), &parsed_settings); err != nil {
 				t.Fatal(err)
 			}
